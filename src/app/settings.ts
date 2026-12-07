@@ -3,18 +3,51 @@ import type { Plugin, SettingValues } from '../core/types';
 
 export type Background = 'transparent' | 'green' | 'blue' | 'dark';
 
+export type AudioSource = 'browser' | 'obs';
+
 export interface AppSettings {
-  audio: { gateDb: number; sensitivity: number; loudDb: number; shoutDb: number; deviceId: string };
+  audio: {
+    gateDb: number;
+    sensitivity: number;
+    loudDb: number;
+    shoutDb: number;
+    /** 'browser' = mic via the browser, 'obs' = levels from an OBS audio source over obs-websocket */
+    source: AudioSource;
+    deviceId: string;
+    obsUrl: string;
+    obsPassword: string;
+    obsInput: string;
+  };
   background: Background;
   plugins: Record<string, { enabled: boolean; settings: SettingValues }>;
 }
 
 const KEY = 'pengentuberin:v1';
+/** The chosen mic is saved on its own so it sticks even in ?obs mode (where other settings are session-only). */
+const MIC_KEY = 'pengentuberin:mic';
+
+export function saveMic(deviceId: string) {
+  try {
+    localStorage.setItem(MIC_KEY, deviceId);
+  } catch {
+    /* ignore */
+  }
+}
 const LEGACY_KEY = 'pngtuber'; // settings from the old single-file prototype
 
 export function defaultSettings(plugins: Plugin[]): AppSettings {
   return {
-    audio: { gateDb: -28, sensitivity: 7, loudDb: -18, shoutDb: -8, deviceId: '' },
+    audio: {
+      gateDb: -28,
+      sensitivity: 7,
+      loudDb: -18,
+      shoutDb: -8,
+      source: 'browser',
+      deviceId: '',
+      obsUrl: 'ws://127.0.0.1:4455',
+      obsPassword: '',
+      obsInput: '',
+    },
     background: 'dark',
     plugins: Object.fromEntries(
       plugins.map((p) => [p.id, { enabled: p.defaultEnabled, settings: Object.fromEntries(p.settings.map((s) => [s.key, s.default])) }]),
@@ -31,7 +64,9 @@ function readJSON(key: string) {
   }
 }
 
-function merge(base: AppSettings, saved: Partial<AppSettings>): AppSettings {
+type SavedSettings = { audio?: Partial<AppSettings['audio']>; background?: Background; plugins?: AppSettings['plugins'] };
+
+function merge(base: AppSettings, saved: SavedSettings): AppSettings {
   const out = structuredClone(base);
   Object.assign(out.audio, saved.audio ?? {});
   if (saved.background) out.background = saved.background;
@@ -43,7 +78,7 @@ function merge(base: AppSettings, saved: Partial<AppSettings>): AppSettings {
   return out;
 }
 
-function fromLegacy(old: Record<string, unknown>): Partial<AppSettings> {
+function fromLegacy(old: Record<string, unknown>): SavedSettings {
   const n = (k: string) => (typeof old[k] === 'number' ? (old[k] as number) : undefined);
   const plugins: AppSettings['plugins'] = {};
   const set = (id: string, key: string, v?: number) => {
@@ -71,6 +106,7 @@ function fromLegacy(old: Record<string, unknown>): Partial<AppSettings> {
 /**
  * URL overrides (handy for OBS):
  *   ?bg=transparent  ?gate=-30  ?sens=8  ?loud=-14  ?shout=-8
+ *   ?src=obs&obsInput=Mic/Aux&obsPass=…&obsUrl=ws://127.0.0.1:4455   → mic levels from OBS
  *   ?blink=0                      → turn a plugin off/on
  *   ?hair-physics.strength=1.5    → set a plugin setting
  */
@@ -82,6 +118,10 @@ function applyUrl(s: AppSettings, q: URLSearchParams): boolean {
     const v = num(param);
     if (v !== undefined && !Number.isNaN(v)) ((s.audio as Record<string, unknown>)[key] = v), (any = true);
   }
+  const str: [string, 'obsUrl' | 'obsPassword' | 'obsInput'][] = [['obsUrl', 'obsUrl'], ['obsPass', 'obsPassword'], ['obsInput', 'obsInput']];
+  for (const [param, key] of str) if (q.has(param)) (s.audio[key] = q.get(param) ?? ''), (any = true);
+  const src = q.get('src');
+  if (src === 'obs' || src === 'browser') (s.audio.source = src), (any = true);
   if (q.has('bg')) (s.background = q.get('bg') as Background), (any = true);
   for (const [k, v] of q) {
     const [id, key] = k.split('.');
@@ -101,6 +141,12 @@ export function loadSettings(plugins: Plugin[], q: URLSearchParams) {
   const s = saved ? merge(base, saved) : legacy ? merge(base, fromLegacy(legacy)) : base;
   const overridden = applyUrl(s, q) || q.has('obs');
   if (q.has('obs')) s.background = 'transparent';
+  try {
+    const mic = localStorage.getItem(MIC_KEY);
+    if (mic !== null) s.audio.deviceId = mic;
+  } catch {
+    /* ignore */
+  }
   // URL overrides are for this session only — don't write them back over the saved settings
   return { settings: s, persist: !overridden };
 }

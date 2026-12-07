@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MicInput, VoiceMeter } from '../core/audio';
 import { loadCharacter } from '../core/character';
+import { ObsAudioInput, type ObsAudioStatus } from '../core/obsAudio';
 import { Rig } from '../core/rig';
 import type { Character, SettingValue, VoiceTier } from '../core/types';
 import { builtinPlugins } from '../plugins';
 import { Panel, type MicState } from '../ui/Panel';
-import { loadSettings, saveSettings, type AppSettings, type Background } from './settings';
+import { loadSettings, saveMic, saveSettings, type AppSettings, type Background } from './settings';
 
 const Q = new URLSearchParams(location.search);
 const PLUGINS = builtinPlugins;
@@ -30,6 +31,8 @@ export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rigRef = useRef<Rig | null>(null);
   const micRef = useRef(new MicInput());
+  const obsRef = useRef(new ObsAudioInput());
+  const [obsStatus, setObsStatus] = useState<ObsAudioStatus>(obsRef.current.status);
   const meterRef = useRef(new VoiceMeter());
   const mutedRef = useRef(false);
   const [muted, setMuted] = useState(false);
@@ -59,7 +62,8 @@ export function App() {
     const ctx = canvas.getContext('2d')!;
     let raf = 0;
     const loop = (t: number) => {
-      const rms = DEBUG.test ? Math.max(0, Math.sin(t / 180)) * 0.25 : micRef.current.rms();
+      const src = settingsRef.current.audio.source === 'obs' ? obsRef.current : micRef.current;
+      const rms = DEBUG.test ? Math.max(0, Math.sin(t / 180)) * 0.25 : src.rms();
       const voice = meterRef.current.update(t, rms, settingsRef.current.audio, mutedRef.current);
       if (DEBUG.tier !== null) voice.tier = DEBUG.tier;
       rig.setVoice(voice);
@@ -93,10 +97,26 @@ export function App() {
     }
   }, []);
 
+  // browser mic: starts automatically in ?obs mode
   useEffect(() => {
-    if (Q.has('obs')) void startMic();
+    if (Q.has('obs') && settingsRef.current.audio.source === 'browser') void startMic();
     return () => micRef.current.stop();
   }, [startMic]);
+
+  // OBS audio: connect to obs-websocket whenever that source is selected
+  const { source, obsUrl, obsPassword, obsInput } = settings.audio;
+  useEffect(() => {
+    const obs = obsRef.current;
+    obs.onStatus = setObsStatus;
+    if (source !== 'obs') return void obs.disconnect();
+    micRef.current.stop();
+    setMic((m) => ({ ...m, status: 'off' }));
+    const id = setTimeout(() => void obs.connect({ url: obsUrl, password: obsPassword, input: obsInput }), 300); // debounce typing
+    return () => {
+      clearTimeout(id);
+      obs.disconnect();
+    };
+  }, [source, obsUrl, obsPassword, obsInput]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -126,7 +146,10 @@ export function App() {
 
   const onAudio = (patch: Partial<AppSettings['audio']>) => {
     setSettings((s) => ({ ...s, audio: { ...s.audio, ...patch } }));
-    if (patch.deviceId !== undefined && micRef.current.running) void startMic(patch.deviceId);
+    if (patch.deviceId !== undefined) {
+      saveMic(patch.deviceId);
+      if (micRef.current.running) void startMic(patch.deviceId);
+    }
   };
 
   const onPlugin = (id: string, patch: { enabled?: boolean; settings?: Record<string, SettingValue> }) =>
@@ -181,6 +204,7 @@ export function App() {
           settings={settings}
           plugins={PLUGINS}
           mic={mic}
+          obs={obsStatus}
           webgl={webgl}
           onStartMic={() => void startMic()}
           onAudio={onAudio}

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { MeterReading } from '../core/audio';
+import type { ObsAudioStatus } from '../core/obsAudio';
 import type { Plugin, SettingValue } from '../core/types';
 import type { AppSettings, Background } from '../app/settings';
 import { Section, Slider, Toggle } from './controls';
@@ -15,6 +16,7 @@ interface Props {
   settings: AppSettings;
   plugins: Plugin[];
   mic: MicState;
+  obs: ObsAudioStatus;
   webgl: boolean;
   onStartMic: () => void;
   onAudio: (patch: Partial<AppSettings['audio']>) => void;
@@ -31,7 +33,29 @@ const OBS_ORIGIN = 'http://localhost:8787';
 
 /** OBS keeps its own storage, so the copied URL carries the current audio calibration. */
 function obsUrl(a: AppSettings['audio']) {
-  return `${OBS_ORIGIN}/?obs&gate=${a.gateDb}&loud=${a.loudDb}&shout=${a.shoutDb}&sens=${a.sensitivity}`;
+  const q = new URLSearchParams({ gate: `${a.gateDb}`, loud: `${a.loudDb}`, shout: `${a.shoutDb}`, sens: `${a.sensitivity}` });
+  if (a.source === 'obs') {
+    q.set('src', 'obs');
+    if (a.obsInput) q.set('obsInput', a.obsInput);
+    if (a.obsPassword) q.set('obsPass', a.obsPassword);
+    if (a.obsUrl !== 'ws://127.0.0.1:4455') q.set('obsUrl', a.obsUrl);
+  }
+  return `${OBS_ORIGIN}/?obs&${q.toString()}`;
+}
+
+const input = 'w-full rounded bg-white/10 px-2 py-1 text-[13px] placeholder:text-white/30';
+
+function ObsStatusLine({ s }: { s: ObsAudioStatus }) {
+  if (s.state === 'connected')
+    return <p className="text-[11px] text-emerald-400">Connected ✓ {s.active ? `following “${s.active}”` : '— no audio source found in OBS'}</p>;
+  if (s.state === 'connecting') return <p className="text-[11px] text-white/50">Connecting to OBS…</p>;
+  if (s.state === 'error')
+    return (
+      <p className="text-[11px] leading-snug text-amber-300">
+        {s.error} — retrying. In OBS: Tools → WebSocket Server Settings → Enable.
+      </p>
+    );
+  return null;
 }
 
 async function copyText(text: string) {
@@ -73,25 +97,65 @@ export function Panel(p: Props) {
       </header>
 
       <Section title="Audio">
-        <select
-          className="w-full rounded bg-white/10 px-2 py-1 text-[13px]"
-          value={a.deviceId}
-          onChange={(e) => p.onAudio({ deviceId: e.target.value })}
-        >
-          <option value="">Default microphone</option>
-          {p.mic.devices.map((d) => (
-            <option key={d.deviceId} value={d.deviceId}>
-              {d.label || `Mic ${d.deviceId.slice(0, 5)}`}
-            </option>
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-white/5 p-1 text-[12px] font-medium">
+          {(
+            [
+              ['browser', 'Browser mic'],
+              ['obs', 'OBS audio'],
+            ] as const
+          ).map(([v, label]) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => p.onAudio({ source: v })}
+              className={`rounded-md py-1 ${a.source === v ? 'bg-rose-600' : 'hover:bg-white/10'}`}
+            >
+              {label}
+            </button>
           ))}
-        </select>
-        <button
-          type="button"
-          onClick={p.onStartMic}
-          className={`w-full rounded-md py-1.5 text-[13px] font-semibold ${p.mic.status === 'running' ? 'bg-emerald-700' : 'bg-rose-600 hover:bg-rose-500'}`}
-        >
-          {p.mic.status === 'running' ? 'Mic running ✓' : p.mic.status === 'error' ? `Mic error: ${p.mic.error} — retry` : 'Start mic'}
-        </button>
+        </div>
+        {a.source === 'browser' ? (
+          <>
+            <select className={input} value={a.deviceId} onChange={(e) => p.onAudio({ deviceId: e.target.value })}>
+              <option value="">Default microphone</option>
+              {p.mic.devices.map((d) => (
+                <option key={d.deviceId} value={d.deviceId}>
+                  {d.label || `Mic ${d.deviceId.slice(0, 5)}`}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={p.onStartMic}
+              className={`w-full rounded-md py-1.5 text-[13px] font-semibold ${p.mic.status === 'running' ? 'bg-emerald-700' : 'bg-rose-600 hover:bg-rose-500'}`}
+            >
+              {p.mic.status === 'running' ? 'Mic running ✓' : p.mic.status === 'error' ? `Mic error: ${p.mic.error} — retry` : 'Start mic'}
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="text-[11px] leading-snug text-white/50">
+              Follows an audio source in OBS through its WebSocket server — no mic permission needed in the browser source.
+            </p>
+            <input className={input} value={a.obsUrl} onChange={(e) => p.onAudio({ obsUrl: e.target.value })} placeholder="ws://127.0.0.1:4455" />
+            <input
+              className={input}
+              type="password"
+              value={a.obsPassword}
+              onChange={(e) => p.onAudio({ obsPassword: e.target.value })}
+              placeholder="WebSocket password (if enabled)"
+            />
+            <select className={input} value={a.obsInput} onChange={(e) => p.onAudio({ obsInput: e.target.value })}>
+              <option value="">Auto (first microphone)</option>
+              {[...new Set([...p.obs.inputs, ...(a.obsInput ? [a.obsInput] : [])])].map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+            <ObsStatusLine s={p.obs} />
+          </>
+        )}
         <VoiceMeterView read={p.readMeter} gateDb={a.gateDb} loudDb={a.loudDb} shoutDb={a.shoutDb} onReset={p.onResetMeter} />
         <Slider label="Gate (mouth starts)" accent={MARK.gate} unit=" dB" value={a.gateDb} min={-70} max={-10} step={1} onChange={(v) => p.onAudio({ gateDb: v })} />
         <Slider label="Loud from" accent={MARK.loud} unit=" dB" value={a.loudDb} min={-50} max={-3} step={1} onChange={(v) => p.onAudio({ loudDb: v })} />
@@ -157,7 +221,9 @@ export function Panel(p: Props) {
           <option value="dark">Dark (preview)</option>
         </select>
         <div className="space-y-1.5 rounded-lg bg-white/5 p-2.5">
-          <div className="text-[11px] text-white/60">OBS Browser Source URL (includes your audio thresholds)</div>
+          <div className="text-[11px] text-white/60">
+            OBS Browser Source URL (includes your audio settings{a.source === 'obs' && a.obsPassword ? ' and the WebSocket password' : ''})
+          </div>
           <div className="flex gap-1.5">
             <code className="min-w-0 flex-1 truncate rounded bg-black/40 px-1.5 py-1 text-[11px] text-white/80" title={url}>
               {url}

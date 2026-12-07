@@ -38,9 +38,20 @@ You also need a character in `public/character/` (not included — see [docs/cha
 mise run serve      # build + serve on http://localhost:8787
 ```
 
-1. Start OBS with microphone access for browser sources:
-   `open -a OBS --args --enable-media-stream` (macOS) — or just double-click `scripts/obs.command`, which also starts the server.
-2. Add a **Browser Source**: URL `http://localhost:8787/?obs`, size `1200 × 1200`, and untick *Shutdown source when not visible*.
+Or double-click `scripts/obs.command`: it starts the server, opens OBS, and keeps the server running in that Terminal window (close it or press Ctrl+C to stop). `scripts/stop.command` stops a server started any other way.
+
+**Audio source — pick one in the panel:**
+
+- **OBS audio (recommended):** the character follows an audio source you already have in OBS (filters included), so the browser source needs no mic permission and no clicking.
+  In OBS: *Tools → WebSocket Server Settings → Enable WebSocket server* (note the password, or turn authentication off).
+  In the panel: choose **OBS audio**, enter the password, pick your mic source (or leave *Auto*).
+- **Browser mic:** the page opens the mic itself. OBS must be started with
+  `open -a OBS --args --enable-media-stream` (obs.command does this).
+
+Then:
+
+1. Click **Copy** next to the OBS URL in the panel (it carries your audio settings).
+2. Add a **Browser Source** with that URL, size `1200 × 1200`, and untick *Shutdown source when not visible*.
 3. To tweak settings inside OBS: right-click the source → **Interact** → press `H`.
 
 Keys: `H` show/hide panel · `M` mute the mouth.
@@ -52,6 +63,7 @@ Keys: `H` show/hide panel · `M` mute the mouth.
 | `?obs` | Transparent background, panel hidden, mic starts automatically |
 | `?bg=transparent\|green\|blue\|dark` | Background |
 | `?gate=-30&loud=-14&shout=-8&sens=7` | Audio thresholds (dBFS) |
+| `?src=obs&obsInput=Mic/Aux&obsPass=…` | Take mic levels from an OBS audio source (`obsUrl=` if not `ws://127.0.0.1:4455`) |
 | `?blink=0` | Turn a plugin off (`=1` on). Works with any plugin id |
 | `?hair-physics.strength=1.5` | Set any plugin setting |
 
