@@ -1,0 +1,16 @@
+# dependencies / builds
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.tsbuildinfo
+
+# PRIVATE character art — never commit
+art/
+public/character/
+
+# OS / editor
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+*.log

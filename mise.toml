@@ -1,0 +1,19 @@
+[tools]
+node = "26"
+pnpm = "12"
+python = "3.12"
+
+[env]
+_.python.venv = { path = ".venv", create = true }
+
+[tasks.dev]
+description = "Run the app with hot reload"
+run = "pnpm dev"
+
+[tasks.layers]
+description = "Rebuild character layers + hair tips from the source art"
+run = "python tools/build_layers.py && python tools/find_tips.py"
+
+[tasks.serve]
+description = "Build and serve the app for OBS (port 8787)"
+run = "pnpm build && pnpm preview"
