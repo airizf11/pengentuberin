@@ -43,7 +43,7 @@ export class Rig {
   private acc = 0;
   frame: Frame;
 
-  constructor(readonly character: Character, plugins: Plugin[], opts: { seed?: number; useGL?: boolean } = {}) {
+  constructor(readonly character: Character, plugins: Plugin[], opts: { seed?: number; useGL?: boolean; renderScale?: number } = {}) {
     this.plugins = [...plugins].sort((a, b) => a.order - b.order);
     const rand = seededRandom(opts.seed ?? 7);
     for (const p of this.plugins) {
@@ -53,7 +53,7 @@ export class Rig {
         settings: Object.fromEntries(p.settings.map((s) => [s.key, s.default])),
       });
     }
-    this.renderer = new Renderer(character, opts.useGL ?? true);
+    this.renderer = new Renderer(character, opts.useGL ?? true, opts.renderScale ?? 1);
     this.frame = neutralFrame(character, 0, { target: 0, level: 0, tier: 0 });
   }
 

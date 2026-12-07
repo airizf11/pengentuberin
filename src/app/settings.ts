@@ -19,8 +19,15 @@ export interface AppSettings {
     obsInput: string;
   };
   background: Background;
+  /** Max frames per second drawn (60 / 30 / 24). Lower = less CPU/GPU. */
+  fps: number;
+  /** Internal render size, 1 = full (e.g. 1200px), 0.5 = half. Lower = much less GPU work. */
+  quality: number;
   plugins: Record<string, { enabled: boolean; settings: SettingValues }>;
 }
+
+export const FPS_OPTIONS = [60, 30, 24];
+export const QUALITY_OPTIONS = [1, 0.75, 0.5];
 
 const KEY = 'pengentuberin:v1';
 /** The chosen mic is saved on its own so it sticks even in ?obs mode (where other settings are session-only). */
@@ -49,6 +56,8 @@ export function defaultSettings(plugins: Plugin[]): AppSettings {
       obsInput: '',
     },
     background: 'dark',
+    fps: 60,
+    quality: 1,
     plugins: Object.fromEntries(
       plugins.map((p) => [p.id, { enabled: p.defaultEnabled, settings: Object.fromEntries(p.settings.map((s) => [s.key, s.default])) }]),
     ),
@@ -64,12 +73,14 @@ function readJSON(key: string) {
   }
 }
 
-type SavedSettings = { audio?: Partial<AppSettings['audio']>; background?: Background; plugins?: AppSettings['plugins'] };
+type SavedSettings = { audio?: Partial<AppSettings['audio']>; background?: Background; fps?: number; quality?: number; plugins?: AppSettings['plugins'] };
 
 function merge(base: AppSettings, saved: SavedSettings): AppSettings {
   const out = structuredClone(base);
   Object.assign(out.audio, saved.audio ?? {});
   if (saved.background) out.background = saved.background;
+  if (FPS_OPTIONS.includes(saved.fps as number)) out.fps = saved.fps!;
+  if (QUALITY_OPTIONS.includes(saved.quality as number)) out.quality = saved.quality!;
   for (const [id, p] of Object.entries(saved.plugins ?? {})) {
     if (!out.plugins[id]) continue; // plugin no longer exists
     if (typeof p.enabled === 'boolean') out.plugins[id].enabled = p.enabled;
@@ -105,7 +116,7 @@ function fromLegacy(old: Record<string, unknown>): SavedSettings {
 
 /**
  * URL overrides (handy for OBS):
- *   ?bg=transparent  ?gate=-30  ?sens=8  ?loud=-14  ?shout=-8
+ *   ?bg=transparent  ?gate=-30  ?sens=8  ?loud=-14  ?shout=-8  ?fps=30  ?quality=0.5
  *   ?src=obs&obsInput=Mic/Aux&obsPass=…&obsUrl=ws://127.0.0.1:4455   → mic levels from OBS
  *   ?blink=0                      → turn a plugin off/on
  *   ?hair-physics.strength=1.5    → set a plugin setting
@@ -123,6 +134,10 @@ function applyUrl(s: AppSettings, q: URLSearchParams): boolean {
   const src = q.get('src');
   if (src === 'obs' || src === 'browser') (s.audio.source = src), (any = true);
   if (q.has('bg')) (s.background = q.get('bg') as Background), (any = true);
+  const fps = num('fps');
+  if (fps && fps >= 10 && fps <= 60) (s.fps = fps), (any = true);
+  const quality = num('quality');
+  if (quality && quality >= 0.25 && quality <= 1) (s.quality = quality), (any = true);
   for (const [k, v] of q) {
     const [id, key] = k.split('.');
     const p = s.plugins[id];

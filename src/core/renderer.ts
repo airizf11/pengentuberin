@@ -78,9 +78,15 @@ export class Renderer {
   private strandBuf = { tip: new Float32Array(MAX_STRANDS * 2), root: new Float32Array(MAX_STRANDS * 2), off: new Float32Array(MAX_STRANDS * 2) };
   readonly skin: string;
 
-  constructor(private ch: Character, useGL = true) {
-    const S = ch.def.size;
-    this.faceCanvas = Object.assign(document.createElement('canvas'), { width: S, height: S });
+  /** Internal render size = character size × scale (lower = much less GPU work). */
+  readonly scale: number;
+  readonly outputSize: number;
+
+  constructor(private ch: Character, useGL = true, scale = 1) {
+    this.scale = scale;
+    this.outputSize = Math.round(ch.def.size * scale);
+    const R = this.outputSize;
+    this.faceCanvas = Object.assign(document.createElement('canvas'), { width: R, height: R });
     this.faceCtx = this.faceCanvas.getContext('2d')!;
     this.skin = this.sampleSkin();
     if (useGL) {
@@ -115,6 +121,7 @@ export class Renderer {
     const S = d.size;
     // face composite: face layer + eyes + mouth
     const fc = this.faceCtx;
+    fc.setTransform(this.scale, 0, 0, this.scale, 0, 0); // draw in art coordinates
     fc.clearRect(0, 0, S, S);
     fc.drawImage(this.ch.layers.face, 0, 0);
     drawEyes(fc, d, this.ch.layers.face, this.skin, f.eyes);
@@ -122,6 +129,7 @@ export class Renderer {
 
     const p = f.pose;
     ctx.save();
+    ctx.scale(this.scale, this.scale); // the output canvas is outputSize; everything below is in art coordinates
     // global: breathing + shake, pivot at the bottom center
     ctx.translate(S / 2 + p.shakeX, S + d.bottomSlack + p.shakeY);
     ctx.scale(1.04 - p.breathe * 0.5, 1.04 + p.breathe);
@@ -149,7 +157,8 @@ export class Renderer {
   }
 
   private drawFace(ctx: CanvasRenderingContext2D, jaw: number, t: number) {
-    if (!this.gl) return void ctx.drawImage(this.faceCanvas, 0, 0);
+    const S = this.ch.def.size;
+    if (!this.gl) return void ctx.drawImage(this.faceCanvas, 0, 0, S, S);
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, this.tex.face!);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.faceCanvas);
@@ -158,12 +167,12 @@ export class Renderer {
 
   private drawWarped(ctx: CanvasRenderingContext2D, name: HairLayer | 'face', disp: Vec2, wave: number, mode: number, offsets: Vec2[], t: number) {
     const gl = this.gl;
-    if (!gl || !this.glCanvas) {
-      return void ctx.drawImage(name === 'face' ? this.faceCanvas : this.ch.layers[name], 0, 0);
-    }
     const S = this.ch.def.size;
+    if (!gl || !this.glCanvas) {
+      return void ctx.drawImage(name === 'face' ? this.faceCanvas : this.ch.layers[name], 0, 0, S, S);
+    }
     const u = this.u;
-    gl.viewport(0, 0, S, S);
+    gl.viewport(0, 0, this.outputSize, this.outputSize);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.bindTexture(gl.TEXTURE_2D, this.tex[name]!);
@@ -186,12 +195,12 @@ export class Renderer {
       gl.uniform2fv(u.uOff, b.off);
     }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    ctx.drawImage(this.glCanvas, 0, 0);
+    ctx.drawImage(this.glCanvas, 0, 0, S, S);
   }
 
   private initGL() {
-    const S = this.ch.def.size;
-    const canvas = Object.assign(document.createElement('canvas'), { width: S, height: S });
+    const R = this.outputSize;
+    const canvas = Object.assign(document.createElement('canvas'), { width: R, height: R });
     const gl = canvas.getContext('webgl', { premultipliedAlpha: true, preserveDrawingBuffer: true, alpha: true });
     if (!gl) return;
     const compile = (type: number, src: string) => {

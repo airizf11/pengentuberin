@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { MeterReading } from '../core/audio';
 import type { ObsAudioStatus } from '../core/obsAudio';
 import type { Plugin, SettingValue } from '../core/types';
-import type { AppSettings, Background } from '../app/settings';
+import { FPS_OPTIONS, QUALITY_OPTIONS, type AppSettings, type Background } from '../app/settings';
 import { Section, Slider, Toggle } from './controls';
 import { MARK, VoiceMeterView } from './VoiceMeterView';
 
@@ -21,6 +21,7 @@ interface Props {
   onStartMic: () => void;
   onAudio: (patch: Partial<AppSettings['audio']>) => void;
   onBackground: (bg: Background) => void;
+  onDisplay: (patch: Partial<Pick<AppSettings, 'fps' | 'quality'>>) => void;
   onPlugin: (id: string, patch: { enabled?: boolean; settings?: Record<string, SettingValue> }) => void;
   readMeter: () => MeterReading;
   onResetMeter: () => void;
@@ -32,8 +33,11 @@ interface Props {
 const OBS_ORIGIN = 'http://localhost:8787';
 
 /** OBS keeps its own storage, so the copied URL carries the current audio calibration. */
-function obsUrl(a: AppSettings['audio']) {
+function obsUrl(s: AppSettings) {
+  const a = s.audio;
   const q = new URLSearchParams({ gate: `${a.gateDb}`, loud: `${a.loudDb}`, shout: `${a.shoutDb}`, sens: `${a.sensitivity}` });
+  if (s.fps !== 60) q.set('fps', `${s.fps}`);
+  if (s.quality !== 1) q.set('quality', `${s.quality}`);
   if (a.source === 'obs') {
     q.set('src', 'obs');
     if (a.obsInput) q.set('obsInput', a.obsInput);
@@ -71,13 +75,28 @@ async function copyText(text: string) {
   }
 }
 
+function Choice({ label, hint, options, value, onChange }: { label: string; hint: string; options: [number, string][]; value: number; onChange: (v: number) => void }) {
+  return (
+    <div title={hint}>
+      <div className="mb-1 text-[13px]">{label}</div>
+      <div className="grid grid-cols-3 gap-1 rounded-lg bg-white/5 p-1 text-[12px] font-medium">
+        {options.map(([v, text]) => (
+          <button key={v} type="button" onClick={() => onChange(v)} className={`rounded-md py-1 ${value === v ? 'bg-rose-600' : 'hover:bg-white/10'}`}>
+            {text}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const headerBtn = 'rounded-md bg-white/10 px-2 py-1 text-[11px] font-medium hover:bg-white/20';
 
 export function Panel(p: Props) {
   const a = p.settings.audio;
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [copied, setCopied] = useState(false);
-  const url = obsUrl(a);
+  const url = obsUrl(p.settings);
 
   return (
     <aside className="fixed top-3 left-3 z-10 max-h-[calc(100%-24px)] w-72 space-y-3 overflow-y-auto rounded-xl bg-zinc-900/95 p-4 text-white shadow-2xl ring-1 ring-white/10">
@@ -220,6 +239,20 @@ export function Panel(p: Props) {
           <option value="blue">Blue screen</option>
           <option value="dark">Dark (preview)</option>
         </select>
+        <Choice
+          label="Frame rate"
+          hint="Lower = less CPU/GPU. 30 looks smooth on stream."
+          options={FPS_OPTIONS.map((v) => [v, `${v} fps`])}
+          value={p.settings.fps}
+          onChange={(v) => p.onDisplay({ fps: v })}
+        />
+        <Choice
+          label="Render quality"
+          hint="Internal resolution. 50% is plenty for a 720p canvas and saves a lot of GPU."
+          options={QUALITY_OPTIONS.map((v) => [v, `${v * 100}%`])}
+          value={p.settings.quality}
+          onChange={(v) => p.onDisplay({ quality: v })}
+        />
         <div className="space-y-1.5 rounded-lg bg-white/5 p-2.5">
           <div className="text-[11px] text-white/60">
             OBS Browser Source URL (includes your audio settings{a.source === 'obs' && a.obsPassword ? ' and the WebSocket password' : ''})

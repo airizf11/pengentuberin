@@ -29,6 +29,7 @@ export function App() {
   const [mic, setMic] = useState<MicState>({ devices: [], status: 'off' });
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const quality = settings.quality;
   const rigRef = useRef<Rig | null>(null);
   const micRef = useRef(new MicInput());
   const obsRef = useRef(new ObsAudioInput());
@@ -55,13 +56,18 @@ export function App() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!character || !canvas) return;
-    const rig = new Rig(character, PLUGINS, { useGL: !Q.has('nogl') });
+    const rig = new Rig(character, PLUGINS, { useGL: !Q.has('nogl'), renderScale: quality });
     rigRef.current = rig;
     setWebgl(rig.renderer.webgl);
     for (const [id, st] of Object.entries(settingsRef.current.plugins)) rig.setPlugin(id, st);
     const ctx = canvas.getContext('2d')!;
     let raf = 0;
+    let lastDraw = -Infinity;
     const loop = (t: number) => {
+      raf = requestAnimationFrame(loop);
+      // FPS cap: skip drawing until the next frame is due (small tolerance for timer jitter)
+      if (t - lastDraw < 1000 / settingsRef.current.fps - 2) return;
+      lastDraw = t;
       const src = settingsRef.current.audio.source === 'obs' ? obsRef.current : micRef.current;
       const rms = DEBUG.test ? Math.max(0, Math.sin(t / 180)) * 0.25 : src.rms();
       const voice = meterRef.current.update(t, rms, settingsRef.current.audio, mutedRef.current);
@@ -72,14 +78,13 @@ export function App() {
       if (DEBUG.lid !== null) rig.frame.eyes.lid = DEBUG.lid;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       rig.render(ctx);
-      raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => {
       cancelAnimationFrame(raf);
       rigRef.current = null;
     };
-  }, [character]);
+  }, [character, quality]);
 
   // push plugin settings into the rig
   useEffect(() => {
@@ -180,9 +185,9 @@ export function App() {
       {character && (
         <canvas
           ref={canvasRef}
-          width={character.def.size}
-          height={character.def.size}
-          className="absolute inset-0 m-auto max-h-full max-w-full"
+          width={Math.round(character.def.size * quality)}
+          height={Math.round(character.def.size * quality)}
+          className="absolute inset-0 h-full w-full object-contain"
         />
       )}
       {!panelOpen && (
@@ -209,6 +214,7 @@ export function App() {
           onStartMic={() => void startMic()}
           onAudio={onAudio}
           onBackground={(bg) => setSettings((s) => ({ ...s, background: bg }))}
+          onDisplay={(patch) => setSettings((s) => ({ ...s, ...patch }))}
           onPlugin={onPlugin}
           readMeter={() => meterRef.current.reading}
           onResetMeter={() => meterRef.current.resetStats()}

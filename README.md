@@ -62,6 +62,7 @@ Keys: `H` show/hide panel · `M` mute the mouth.
 |---|---|
 | `?obs` | Transparent background, panel hidden, mic starts automatically |
 | `?bg=transparent\|green\|blue\|dark` | Background |
+| `?fps=30&quality=0.5` | Frame-rate cap and internal render size — big CPU/GPU savings on weaker machines |
 | `?gate=-30&loud=-14&shout=-8&sens=7` | Audio thresholds (dBFS) |
 | `?src=obs&obsInput=Mic/Aux&obsPass=…` | Take mic levels from an OBS audio source (`obsUrl=` if not `ws://127.0.0.1:4455`) |
 | `?blink=0` | Turn a plugin off (`=1` on). Works with any plugin id |
